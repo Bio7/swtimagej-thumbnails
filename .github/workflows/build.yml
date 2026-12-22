@@ -1,0 +1,116 @@
+# Builds Thumbnail_Viewer.jar against SWTImageJ (from source, branch develop). A tag v<version> (the version of pom.xml)
+# publishes a GitHub Release with the jar: git tag v0.1.0 && git push origin v0.1.0
+
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SWTIMAGEJ_REF: develop
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          path: swtimagej-thumbnails
+
+      - name: Checkout SWTImageJ
+        uses: actions/checkout@v4
+        with:
+          repository: eclipse-swtimagej/SWTImageJ
+          ref: ${{ env.SWTIMAGEJ_REF }}
+          path: SWTImageJ
+
+      - name: Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache the Maven and p2 downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-${{ runner.os }}-${{ hashFiles('SWTImageJ/**/pom.xml', 'SWTImageJ/**/*.target', 'swtimagej-thumbnails/pom.xml') }}
+          restore-keys: m2-${{ runner.os }}-
+
+      - name: Build SWTImageJ
+        working-directory: SWTImageJ
+        run: mvn --batch-mode --no-transfer-progress verify -DskipTests
+
+      - name: The SWTImageJ jar for compiling
+        working-directory: swtimagej-thumbnails
+        run: |
+          mkdir -p lib
+          JAR=$(ls ../SWTImageJ/org.eclipse.swt.imagej/target/org.eclipse.swt.imagej-*.jar | grep -v sources | head -1)
+          echo "SWTImageJ: $JAR"
+          cp "$JAR" lib/org.eclipse.swt.imagej.jar
+
+      - name: Build the plugin
+        working-directory: swtimagej-thumbnails
+        run: mvn --batch-mode --no-transfer-progress package -DskipTests
+
+      - name: Check the jar
+        working-directory: swtimagej-thumbnails
+        run: |
+          unzip -Z1 target/Thumbnail_Viewer.jar | grep -E "plugins.config|META-INF/LICENSE|ijthumbs/icons/open.svg"
+          if unzip -Z1 target/Thumbnail_Viewer.jar | grep -E "\.class$" | grep -v "^ijthumbs/"; then
+            echo "::error::Classes of others in the jar"; exit 1
+          fi
+
+      - name: The jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: swtimagej-thumbnails
+          path: swtimagej-thumbnails/target/Thumbnail_Viewer.jar
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: The tag matches the version of pom.xml
+        run: |
+          VERSION=$(sed -n 's|^\t<version>\(.*\)</version>|\1|p' pom.xml | head -1)
+          echo "pom.xml: $VERSION, tag: $GITHUB_REF_NAME"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not v$VERSION (the version of pom.xml, also in the manifest of the jar)"
+            exit 1
+          fi
+
+      - name: The files of the build
+        uses: actions/download-artifact@v4
+        with:
+          name: swtimagej-thumbnails
+          path: dist
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Shows the thumbnails of the images of a folder (optionally with its sub-folders) and opens them with ImageJ or,
+          if installed, the Zarr Reader (SWT) and Bio-Formats (SWT) plugins.
+
+          **Installation:** copy `Thumbnail_Viewer.jar` into the `plugins` folder of SWTImageJ and restart it.
+
+          Then: **Plugins > Thumbnails > Thumbnail Viewer...**
+
+          License: EPL-2.0.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/Thumbnail_Viewer.jar --repo "$GITHUB_REPOSITORY" \
+            --title "Thumbnail Viewer $GITHUB_REF_NAME" --notes-file notes.md --verify-tag --latest
