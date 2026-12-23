@@ -37,7 +37,8 @@ In the thumbnails:
 * **Double click:** opens the image. A `.lut` file is applied to the current image.
 * **Double click with the right button**, or a double click on a folder header: opens the folder in the file manager.
 * **Arrow keys, Page Up/Down, Home, End:** move the selection; **Enter** opens the image.
-* **Mouse over a thumbnail:** after a moment, a popup shows the image information (size, type, the reader).
+* **The ⓘ button** of the thumbnail under the mouse (or of the selected one), or **Cmd/Ctrl+I**: opens a window with
+  the image information (size, type, the reader). Several windows can stay open, e.g., to compare images.
 
 A file which no reader can read shows an error icon. A folder with more than 5000 images asks whether only the first
 5000 are shown.

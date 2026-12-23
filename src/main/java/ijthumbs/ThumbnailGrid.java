@@ -115,7 +115,8 @@ class ThumbnailGrid extends Canvas {
 
 	ThumbnailGrid(Composite parent) {
 		super(parent, SWT.V_SCROLL | SWT.H_SCROLL | SWT.DOUBLE_BUFFERED | SWT.NO_BACKGROUND);
-		updateColors();
+		setBackground(parent.getBackground());
+		updateColors(getBackground().getRGB());
 		addListener(SWT.Paint, guard("ThumbnailGrid painting", this::paint));
 		addListener(SWT.Resize, e -> {
 			updateScrollBars();
@@ -127,15 +128,18 @@ class ThumbnailGrid extends Canvas {
 		});
 		getVerticalBar().addListener(SWT.Selection, e -> scrollTo(originX, getVerticalBar().getSelection()));
 		getHorizontalBar().addListener(SWT.Selection, e -> scrollTo(getHorizontalBar().getSelection(), originY));
-		addListener(SWT.MouseMove, e -> setHover(indexAt(e.x, e.y)));
+		addListener(SWT.MouseMove, e -> {
+			int i = indexAt(e.x, e.y);
+			setHover(i);
+			/* The hand over the information button */
+			boolean button = i >= 0 && infoButton(i).contains(e.x, e.y);
+			setCursor(button ? getDisplay().getSystemCursor(SWT.CURSOR_HAND) : null);
+		});
 		addListener(SWT.MouseExit, e -> setHover(-1));
 		addListener(SWT.MouseUp, this::mouseUp);
 		addListener(SWT.MouseDoubleClick, this::mouseDoubleClick);
 		info = new InfoPopup(this);
-		addListener(SWT.MouseDown, e -> {
-			info.hide();
-			setFocus();
-		});
+		addListener(SWT.MouseDown, e -> setFocus());
 		addListener(SWT.KeyDown, this::keyDown);
 		/* Also called if the parent is disposed (dispose() of this control is not called then)! */
 		addListener(SWT.Dispose, e -> {
@@ -167,10 +171,12 @@ class ThumbnailGrid extends Canvas {
 		};
 	}
 
-	private void updateColors() {
-		Color bg = getParent().getBackground();
-		setBackground(bg);
-		RGB b = bg.getRGB();
+	/* The background of the colours (the theme can change it after the creation, e.g., dark) */
+	private RGB colorsFor;
+
+	/* The colours of the frames and the text for the background */
+	private void updateColors(RGB b) {
+		colorsFor = b;
 		boolean dark = (b.red + b.green + b.blue) / 3 < 128;
 		hoverColor = new Color(dark ? new RGB(90, 140, 210) : new RGB(60, 120, 215));
 		frameColor = new Color(dark ? new RGB(85, 85, 85) : new RGB(200, 200, 200));
@@ -219,7 +225,6 @@ class ThumbnailGrid extends Canvas {
 		if (selected == item) {
 			selected = null;
 		}
-		info.hide();
 		System.out.println("Thumbnails: " + item.file.getAbsolutePath() + ": the file has been deleted, the thumbnail is removed");
 		updateScrollBars();
 		redraw();
@@ -265,7 +270,6 @@ class ThumbnailGrid extends Canvas {
 		this.thumbSize = thumbSize;
 		this.pixelSize = pixelSize;
 		this.hover = -1;
-		info.hide();
 		/* A refresh keeps the selected file! */
 		Item old = selected;
 		this.selected = null;
@@ -573,7 +577,6 @@ class ThumbnailGrid extends Canvas {
 			return;
 		}
 		hover = index;
-		info.hoverChanged(index < 0 ? null : items[index]);
 		redraw();
 	}
 
@@ -584,6 +587,9 @@ class ThumbnailGrid extends Canvas {
 		}
 		int i = indexAt(e.x, e.y);
 		Item item = i < 0 ? null : items[i];
+		if (e.button == 1 && item != null && infoButton(i).contains(e.x, e.y)) {
+			info.open(item, toDisplay(e.x + 8, e.y + 8));
+		}
 		if (item != selected) {
 			selected = item;
 			redraw();
@@ -593,6 +599,10 @@ class ThumbnailGrid extends Canvas {
 	/* A double click opens the image, a double click with the right button the folder! */
 	private void mouseDoubleClick(Event e) {
 		int i = indexAt(e.x, e.y);
+		if (i >= 0 && infoButton(i).contains(e.x, e.y)) {
+			/* The information button opens no image */
+			return;
+		}
 		if (i < 0) {
 			/* A double click on the header of a folder opens the folder! */
 			int h = headerAt(e.x, e.y);
@@ -616,8 +626,16 @@ class ThumbnailGrid extends Canvas {
 		if (items.length == 0) {
 			return;
 		}
-		info.hide();
 		int current = selected == null ? -1 : java.util.Arrays.asList(items).indexOf(selected);
+		/* Cmd/Ctrl+I: the information of the selected image */
+		if ((e.stateMask & SWT.MOD1) != 0 && (e.keyCode == 'i' || e.keyCode == 'I')) {
+			if (current >= 0) {
+				Rectangle b = infoButton(current);
+				info.open(items[current], toDisplay(b.x + b.width, b.y + b.height));
+			}
+			e.doit = false;
+			return;
+		}
 		int page = Math.max(1, getClientArea().height / cellHeight());
 		int next;
 		switch (e.keyCode) {
@@ -717,7 +735,6 @@ class ThumbnailGrid extends Canvas {
 			x = cell.x + cell.width + MARGIN - v.width;
 		}
 		scrollTo(x, y);
-		info.hide();
 		redraw();
 	}
 
@@ -773,6 +790,10 @@ class ThumbnailGrid extends Canvas {
 
 	private void paint(Event e) {
 		GC gc = e.gc;
+		RGB background = getBackground().getRGB();
+		if (!background.equals(colorsFor)) {
+			updateColors(background);
+		}
 		Rectangle clip = new Rectangle(e.x, e.y, e.width, e.height);
 		gc.setBackground(getBackground());
 		gc.fillRectangle(clip);
@@ -882,6 +903,9 @@ class ThumbnailGrid extends Canvas {
 					gc.setLineWidth(isSelected ? 3 : 1);
 					gc.drawRoundRectangle(bx - 4, by - 4, box + 8, box + 8 + lh, 8, 8);
 					gc.setLineWidth(1);
+					if (item.loaded) {
+						paintInfoButton(gc, infoButton(i));
+					}
 				}
 				if (lh > 0) {
 					String name = shorten(gc, item.file.getName(), cw - 6);
@@ -899,6 +923,33 @@ class ThumbnailGrid extends Canvas {
 				}
 			}
 		}
+	}
+
+	/* The size of the information button (the button is in the upper right corner of a thumbnail) */
+	private static final int INFO_SIZE = 18;
+
+	/* The information button of a thumbnail in window coordinates (as the thumbnail in paint()) */
+	private Rectangle infoButton(int index) {
+		Lines lay = lines();
+		int box = box();
+		Rectangle cell = cellBounds(index);
+		int bx = cell.x - originX + (lay.cw - box) / 2;
+		int by = cell.y - originY + (lay.ch - labelHeight() - box) / 2;
+		return new Rectangle(bx + box - INFO_SIZE + 2, by - 2, INFO_SIZE, INFO_SIZE);
+	}
+
+	/* A round button with an "i" (drawn, no image) */
+	private void paintInfoButton(GC gc, Rectangle b) {
+		gc.setBackground(hoverColor);
+		gc.fillOval(b.x, b.y, b.width, b.height);
+		gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WHITE));
+		gc.setLineWidth(1);
+		gc.drawOval(b.x, b.y, b.width - 1, b.height - 1);
+		Font old = gc.getFont();
+		gc.setFont(boldFont());
+		Point t = gc.textExtent("i");
+		gc.drawText("i", b.x + (b.width - t.x) / 2, b.y + (b.height - t.y) / 2, true);
+		gc.setFont(old);
 	}
 
 	/* The header of a folder: its path (relative to the common folder) and a line below! */

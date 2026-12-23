@@ -5,44 +5,27 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
-import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Label;
-import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 
 /**
- * The information popup of the thumbnails (replaces the tooltip). It is shown
- * when the mouse rests on a thumbnail. A click on the popup opens a window
- * with the information which stays open until it is closed (several windows
- * can be opened, e.g., to compare images).
+ * The information windows of the thumbnails: the information button of a
+ * thumbnail (or Cmd/Ctrl+I) opens a window with the information of its image
+ * which stays open until it is closed (several windows can be opened, e.g., to
+ * compare images).
  */
 final class InfoPopup {
 
-	private static final int SHOW_DELAY = 600;
-	private static final int HIDE_DELAY = 250;
-	/* The popup shows the beginning of long information! */
-	private static final int MAX_LINES = 20;
-
 	private final ThumbnailGrid grid;
-	private Shell popup;
-	private ThumbnailGrid.Item popupItem;
-	/* The thumbnail under the mouse (null if none)! */
-	private ThumbnailGrid.Item hoverItem;
-	/* Invalidates scheduled shows! */
-	private int showToken;
 	private final List<Shell> pinned = new ArrayList<Shell>();
 
 	InfoPopup(ThumbnailGrid grid) {
 		this.grid = grid;
 		grid.addListener(SWT.Dispose, e -> {
-			hide();
 			for (Shell s : new ArrayList<Shell>(pinned)) {
 				if (!s.isDisposed()) {
 					s.dispose();
@@ -51,95 +34,9 @@ final class InfoPopup {
 		});
 	}
 
-	/** Called when the mouse moves to another thumbnail (null if none). */
-	void hoverChanged(ThumbnailGrid.Item item) {
-		hoverItem = item;
-		final int token = ++showToken;
-		Display display = grid.getDisplay();
-		if (isVisible() && item != popupItem) {
-			/* The mouse can move to the popup (it is not hidden immediately)! */
-			display.timerExec(HIDE_DELAY, this::hideIfLeft);
-		}
-		if (item != null && item != popupItem) {
-			display.timerExec(SHOW_DELAY, () -> {
-				if (token == showToken && hoverItem == item && !grid.isDisposed() && !isMouseInPopup()) {
-					show(item, display.getCursorLocation());
-				}
-			});
-		}
-	}
-
-	/** Hides the popup (e.g., after a click or a key in the grid). */
-	void hide() {
-		showToken++;
-		if (popup != null && !popup.isDisposed()) {
-			popup.dispose();
-		}
-		popup = null;
-		popupItem = null;
-	}
-
-	private boolean isVisible() {
-		return popup != null && !popup.isDisposed();
-	}
-
-	private boolean isMouseInPopup() {
-		return isVisible() && popup.getBounds().contains(popup.getDisplay().getCursorLocation());
-	}
-
-	private void hideIfLeft() {
-		if (isVisible() && !isMouseInPopup() && hoverItem != popupItem) {
-			hide();
-		}
-	}
-
-	private void show(ThumbnailGrid.Item item, Point cursor) {
-		hide();
-		Display display = grid.getDisplay();
-		String info = ThumbnailGrid.tooltip(item);
-		String[] lines = info.split("\n", -1);
-		if (lines.length > MAX_LINES) {
-			info = String.join("\n", java.util.Arrays.copyOf(lines, MAX_LINES)) + "\n …";
-		}
-		popup = new Shell(grid.getShell(), SWT.TOOL | SWT.ON_TOP | SWT.NO_FOCUS | SWT.NO_TRIM);
-		popupItem = item;
-		Color bg = display.getSystemColor(SWT.COLOR_INFO_BACKGROUND);
-		Color fg = display.getSystemColor(SWT.COLOR_INFO_FOREGROUND);
-		popup.setBackground(bg);
-		popup.setBackgroundMode(SWT.INHERIT_FORCE);
-		GridLayout layout = new GridLayout(1, false);
-		layout.marginWidth = 8;
-		layout.marginHeight = 6;
-		popup.setLayout(layout);
-		Label text = new Label(popup, SWT.NONE);
-		text.setText(info);
-		text.setForeground(fg);
-		Label hint = new Label(popup, SWT.NONE);
-		hint.setText("Click to keep the information open");
-		hint.setForeground(display.getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-		hint.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
-		Listener pin = e -> {
-			Point at = popup.getLocation();
-			hide();
-			pin(item, at);
-		};
-		Listener exit = e -> display.timerExec(HIDE_DELAY, this::hideIfLeft);
-		for (Control c : new Control[] { popup, text, hint }) {
-			c.addListener(SWT.MouseDown, pin);
-			c.addListener(SWT.MouseExit, exit);
-		}
-		Rectangle area = grid.getMonitor().getClientArea();
-		Point size = popup.computeSize(SWT.DEFAULT, SWT.DEFAULT);
-		size.x = Math.min(size.x, Math.min(700, area.width));
-		size.y = Math.min(size.y, area.height);
-		/* Below and right of the mouse, inside the monitor! */
-		int x = Math.max(area.x, Math.min(cursor.x + 12, area.x + area.width - size.x));
-		int y = cursor.y + 18;
-		if (y + size.y > area.y + area.height) {
-			y = Math.max(area.y, cursor.y - size.y - 6);
-		}
-		popup.setBounds(x, y, size.x, size.y);
-		popup.setVisible(true);
+	/** Opens the information of the image of the thumbnail at the point (display coordinates). */
+	void open(ThumbnailGrid.Item item, Point at) {
+		pin(item, at);
 	}
 
 	/* A window with the complete information which stays open until it is closed! */

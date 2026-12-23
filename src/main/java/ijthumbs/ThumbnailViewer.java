@@ -127,6 +127,12 @@ public final class ThumbnailViewer {
 		 */
 		shell.setData(DOCKABLE, "Thumbnails");
 		shell.setData(DOCKABLE + ".command", "Thumbnail Viewer...");
+		/*
+		 * The main colour of the SVG icons of the tool bar (each tool item has its SVG text as
+		 * data "swtimagej.icon.svg"): an application which shows the controls in a view of its own
+		 * can replace it by the icon colour of its theme.
+		 */
+		shell.setData("swtimagej.icon.accent", ICON_ACCENT);
 		if (!IJ.isMacOSX() && IJ.getInstance() != null) {
 			try {
 				shell.setImage(IJ.getInstance().getShell().getImage());
@@ -237,6 +243,10 @@ public final class ThumbnailViewer {
 		Image image = icon(icon);
 		if (image != null) {
 			item.setImage(image);
+			String svg = iconSvg(icon);
+			if (svg != null) {
+				item.setData("swtimagej.icon.svg", svg);
+			}
 		} else {
 			item.setText(text);
 		}
@@ -257,6 +267,18 @@ public final class ThumbnailViewer {
 			shell.addListener(SWT.Dispose, e -> image.dispose());
 			return image;
 		} catch (IOException | RuntimeException | LinkageError e) {
+			return null;
+		}
+	}
+
+	/* The main colours of the icons, blue and the yellow of the folders (see the data "swtimagej.icon.accent" of the shell) */
+	private static final String ICON_ACCENT = "#4a90d9,#f2c14e";
+
+	/* The SVG text of an icon (null if not found) */
+	private static String iconSvg(String name) {
+		try (InputStream in = ThumbnailViewer.class.getResourceAsStream("icons/" + name + ".svg")) {
+			return in == null ? null : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		} catch (IOException e) {
 			return null;
 		}
 	}
