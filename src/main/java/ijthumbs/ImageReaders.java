@@ -369,9 +369,14 @@ public final class ImageReaders {
 		if (!e.equals(".tif") && !e.equals(".tiff")) {
 			return true;
 		}
+		/* A tiled TIFF or BigTIFF: the Opener hands it to the slide reader and shows an error if that can't read it, also in silent mode! */
+		if (isSlide(file)) {
+			return false;
+		}
 		try {
 			ij.io.FileInfo[] info = new ij.io.TiffDecoder(file.getParent() + File.separator, file.getName()).getTiffInfo();
-			return info != null && info.length > 0;
+			/* The decoder may describe a TIFF it can't read without the size */
+			return info != null && info.length > 0 && info[0].width > 0 && info[0].height > 0 && info[0].compression != ij.io.FileInfo.COMPRESSION_UNKNOWN;
 		} catch (Exception | LinkageError ex) {
 			return false;
 		}
